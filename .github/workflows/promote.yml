@@ -31,6 +31,19 @@ jobs:
         run: |
           echo "::error::No build found for tree ${{ steps.probe.outputs.tree }} - merge a PR first so pr.yml builds it"
           exit 1
+      - name: Security scan evidence
+        env:
+          JFROG_CLI_BUILD_NAME: ${{ steps.probe.outputs.build-name }}
+          JFROG_CLI_BUILD_NUMBER: ${{ steps.probe.outputs.build-number }}
+          JFROG_CLI_BUILD_PROJECT: ${{ vars.PROJECT_KEY }}
+          JFROG_CLI_SIGNING_KEY: ${{ secrets.JFROG_CLI_SIGNING_KEY }}
+        run: |
+          MANIFEST="${{ steps.probe.outputs.image-path }}"
+          EXISTING=$(jf evd get --subject-repo-path "$MANIFEST" --project "$PROJECT_KEY" --format json 2>/dev/null || true)
+          if ! grep -q 'security-scan' <<<"$EXISTING"; then
+            bash scripts/ci/security-scan.sh reports/security-scan.json
+            bash scripts/ci/attest.sh image "$MANIFEST" security-scan reports/security-scan.json
+          fi
       - name: Gate
         env:
           TREE: ${{ steps.probe.outputs.tree }}
