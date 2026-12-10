@@ -49,6 +49,7 @@ jobs:
       NPM_REGISTRY: ${{ vars.JF_URL }}/artifactory/api/npm/${{ vars.PROJECT_KEY }}-npm/
       NPM_REGISTRY_PATH: ${{ vars.JF_HOST }}/artifactory/api/npm/${{ vars.PROJECT_KEY }}-npm/
       NPM_TOKEN: ${{ secrets.JF_ACCESS_TOKEN }}
+      JFROG_CLI_SIGNING_KEY: ${{ secrets.JFROG_CLI_SIGNING_KEY }}
     steps:
       - uses: actions/checkout@v5
         with:
@@ -88,6 +89,21 @@ jobs:
           bash scripts/ci/publish-image.sh "$IMAGE"
           jf rt set-props "${DOCKER_DEV_LOCAL}/${IMAGE_NAME}/${IMAGE_TAG}/" "lab.source.tree=${TREE}"
           jf rt build-publish
+      - name: Build identity
+        id: build_identity
+        run: bash scripts/ci/build-identity.sh reports/build-identity.json
+      - name: Attest build identity and unit tests
+        run: |
+          MANIFEST="${DOCKER_DEV_LOCAL}/${IMAGE_NAME}/${IMAGE_TAG}/manifest.json"
+          bash scripts/ci/junit-predicate.sh reports/junit.xml reports/unit-test.json
+          bash scripts/ci/attest.sh image "$MANIFEST" build-identity reports/build-identity.json
+          bash scripts/ci/attest.sh image "$MANIFEST" unit-test reports/unit-test.json
+      - name: Attestation summary
+        run: |
+          {
+            echo "| build id | \`${{ steps.build_identity.outputs.build-id }}\` |"
+            echo "| signature verified | **${{ steps.build_identity.outputs.signature-verified }}** |"
+          } >> "$GITHUB_STEP_SUMMARY"
 
   skipped:
     needs: [identity]
