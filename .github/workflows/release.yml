@@ -1,0 +1,50 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+env:
+  JF_URL: ${{ vars.JF_URL }}
+  PROJECT_KEY: ${{ vars.PROJECT_KEY }}
+  EVIDENCE_KEY_ALIAS: ${{ vars.EVIDENCE_KEY_ALIAS }}
+  IMAGE_NAME: ledger-api
+  STAGE: PROD
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - uses: jfrog/setup-jfrog-cli@v5
+        env:
+          JF_URL: ${{ vars.JF_URL }}
+          JF_ACCESS_TOKEN: ${{ secrets.JF_ACCESS_TOKEN }}
+        with:
+          disable-auto-build-publish: true
+          disable-auto-evidence-collection: true
+      - name: Find the build for this content
+        id: probe
+        run: bash scripts/ci/identity.sh
+      - name: Fail if content was never built
+        if: steps.probe.outputs.built != 'true'
+        run: |
+          echo "::error::No build found for tree ${{ steps.probe.outputs.tree }} - merge a PR first so pr.yml builds it"
+          exit 1
+      - name: Gate
+        env:
+          TREE: ${{ steps.probe.outputs.tree }}
+        run: |
+          curl -fsSL -o opa https://openpolicyagent.org/downloads/latest/opa_linux_amd64_static && chmod +x opa && sudo mv opa /usr/local/bin/
+          bash scripts/gate/collect.sh "${{ steps.probe.outputs.image-path }}" "$STAGE" reports/gate-input.json
+          bash scripts/gate/decide.sh reports/gate-input.json
+      - name: Release
+        env:
+          JFROG_CLI_BUILD_NAME: ${{ steps.probe.outputs.build-name }}
+          JFROG_CLI_BUILD_NUMBER: ${{ steps.probe.outputs.build-number }}
+          JFROG_CLI_BUILD_PROJECT: ${{ vars.PROJECT_KEY }}
+        run: |
+          VERSION="1.0.${{ steps.probe.outputs.build-number }}"
+          bash scripts/promote/promote.sh PROD "$VERSION" "${{ steps.probe.outputs.build-number }}"
+      - name: Deploy
+        run: bash scripts/mock-cd.sh "${{ steps.probe.outputs.image-path }}" production

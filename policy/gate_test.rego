@@ -160,3 +160,75 @@ test_allow_scan_clean_staging if {
 	not "no verified security-scan evidence" in d
 	not "security scan found critical findings" in d
 }
+
+# Rule 6: PROD release-approval
+
+prod_base := {
+	"stage": "PROD",
+	"expected_tree": "abc123",
+	"evidence": [
+		valid_build_identity,
+		valid_unit_test,
+		{
+			"kind": "release-approval",
+			"verified": true,
+			"signer": "test-key",
+			"predicate": {"approver": "Rita Release-Manager", "role": "Release Manager", "ticket": "CHG0012345"},
+		},
+	],
+}
+
+test_deny_no_release_approval if {
+	"no verified release-approval evidence" in data.lab.gate.deny with input as {
+		"stage": "PROD",
+		"expected_tree": "abc123",
+		"evidence": [valid_build_identity, valid_unit_test],
+	}
+}
+
+test_deny_release_approval_wrong_role if {
+	"release-approval is not from role Release Manager" in data.lab.gate.deny with input as {
+		"stage": "PROD",
+		"expected_tree": "abc123",
+		"evidence": [
+			valid_build_identity,
+			valid_unit_test,
+			{
+				"kind": "release-approval",
+				"verified": true,
+				"signer": "test-key",
+				"predicate": {"approver": "Dev Person", "role": "Developer", "ticket": "CHG0012345"},
+			},
+		],
+	}
+}
+
+test_allow_release_approval_correct_role if {
+	d := data.lab.gate.deny with input as prod_base
+	not "no verified release-approval evidence" in d
+	not "release-approval is not from role Release Manager" in d
+}
+
+test_allow_correct_role_alongside_wrong_role if {
+	d := data.lab.gate.deny with input as {
+		"stage": "PROD",
+		"expected_tree": "abc123",
+		"evidence": [
+			valid_build_identity,
+			valid_unit_test,
+			{
+				"kind": "release-approval",
+				"verified": true,
+				"signer": "test-key",
+				"predicate": {"approver": "Dev Person", "role": "Developer", "ticket": "CHG0011111"},
+			},
+			{
+				"kind": "release-approval",
+				"verified": true,
+				"signer": "test-key",
+				"predicate": {"approver": "Rita Release-Manager", "role": "Release Manager", "ticket": "CHG0012345"},
+			},
+		],
+	}
+	not "release-approval is not from role Release Manager" in d
+}
