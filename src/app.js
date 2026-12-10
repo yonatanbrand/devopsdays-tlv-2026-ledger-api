@@ -2,6 +2,7 @@
 const express = require('express');
 
 // In-memory ledger. The lab is about the delivery pipeline, not the business logic.
+// Step 1: pr.yml workflow added.
 function createApp() {
   const app = express();
   app.use(express.json());
