@@ -1,0 +1,69 @@
+name: Approve release
+
+on:
+  workflow_dispatch:
+    inputs:
+      approver:
+        description: Approver name (as ServiceNow reports it)
+        default: Rita Release-Manager
+      role:
+        description: Approver role
+        type: choice
+        options: [Release Manager, Developer]
+        default: Release Manager
+      ticket:
+        description: Change request number
+        default: CHG0012345
+
+env:
+  JF_URL: ${{ vars.JF_URL }}
+  PROJECT_KEY: ${{ vars.PROJECT_KEY }}
+  EVIDENCE_KEY_ALIAS: ${{ vars.EVIDENCE_KEY_ALIAS }}
+  IMAGE_NAME: ledger-api
+
+jobs:
+  approve:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: main
+      - uses: jfrog/setup-jfrog-cli@v5
+        env:
+          JF_URL: ${{ vars.JF_URL }}
+          JF_ACCESS_TOKEN: ${{ secrets.JF_ACCESS_TOKEN }}
+        with:
+          disable-auto-build-publish: true
+          disable-auto-evidence-collection: true
+      - name: Find the build for main's content
+        id: probe
+        run: bash scripts/ci/identity.sh
+      - name: Fail if content was never built
+        if: steps.probe.outputs.built != 'true'
+        run: |
+          echo "::error::No build found for tree ${{ steps.probe.outputs.tree }} - merge a PR first so pr.yml builds it"
+          exit 1
+      - name: Record release approval
+        env:
+          APPROVER: ${{ inputs.approver }}
+          ROLE: ${{ inputs.role }}
+          TICKET: ${{ inputs.ticket }}
+          TREE: ${{ steps.probe.outputs.tree }}
+          JFROG_CLI_SIGNING_KEY: ${{ secrets.JFROG_CLI_SIGNING_KEY }}
+        run: |
+          MANIFEST="${{ steps.probe.outputs.image-path }}"
+          bash scripts/ci/approval-predicate.sh reports/approval.json
+          bash scripts/ci/attest.sh image "$MANIFEST" release-approval reports/approval.json
+      - name: Summary
+        run: |
+          {
+            echo "### Release approval"
+            echo "| | |"; echo "|---|---|"
+            echo "| approver | ${{ inputs.approver }} |"
+            echo "| role | ${{ inputs.role }} |"
+            echo "| ticket | ${{ inputs.ticket }} |"
+            echo "| tree | \`${{ steps.probe.outputs.tree }}\` |"
+            echo ""; echo "\`\`\`json"
+            cat reports/approval.json
+            echo "\`\`\`"
+          } >> "$GITHUB_STEP_SUMMARY"
