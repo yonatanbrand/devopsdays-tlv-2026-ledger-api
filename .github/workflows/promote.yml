@@ -31,6 +31,13 @@ jobs:
         run: |
           echo "::error::No build found for tree ${{ steps.probe.outputs.tree }} - merge a PR first so pr.yml builds it"
           exit 1
+      - name: Gate
+        env:
+          TREE: ${{ steps.probe.outputs.tree }}
+        run: |
+          curl -fsSL -o opa https://openpolicyagent.org/downloads/latest/opa_linux_amd64_static && chmod +x opa && sudo mv opa /usr/local/bin/
+          bash scripts/gate/collect.sh "${{ steps.probe.outputs.image-path }}" "$STAGE" reports/gate-input.json
+          bash scripts/gate/decide.sh reports/gate-input.json
       - name: Promote the same build
         env:
           JFROG_CLI_BUILD_NAME: ${{ steps.probe.outputs.build-name }}
